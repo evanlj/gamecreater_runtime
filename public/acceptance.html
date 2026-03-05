@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>GameCreator Runtime - 第一步网页验收</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --panel: #121b2f;
+      --panel-2: #17233b;
+      --text: #e7ecf8;
+      --muted: #9eb0d3;
+      --line: #2a3b60;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --bad: #ef4444;
+      --btn: #3b82f6;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .wrap {
+      max-width: 1160px;
+      margin: 0 auto;
+      padding: 20px;
+    }
+    h1, h2, h3 { margin: 0 0 12px; }
+    .hint { color: var(--muted); margin-bottom: 12px; }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .panel h3 { margin-bottom: 10px; }
+
+    .row { margin-bottom: 10px; }
+    label {
+      display: block;
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input, textarea, button {
+      width: 100%;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 10px;
+      font-size: 14px;
+    }
+    textarea { min-height: 88px; resize: vertical; }
+    button {
+      background: var(--btn);
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { filter: brightness(1.1); }
+
+    .result {
+      margin-top: 16px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    pre {
+      background: #0a1020;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      overflow: auto;
+      max-height: 420px;
+    }
+
+    .status {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      margin-right: 8px;
+      border: 1px solid var(--line);
+    }
+    .s-ok { color: var(--ok); border-color: rgba(34,197,94,.45); }
+    .s-run { color: var(--warn); border-color: rgba(245,158,11,.45); }
+    .s-bad { color: var(--bad); border-color: rgba(239,68,68,.45); }
+
+    @media (max-width: 960px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>GameCreator Runtime - 第一步网页验收</h1>
+  <p class="hint">
+    目标：验证 idea / screenshot（带 visionSummary）是否能生成 GameSpec，并能查询 run 状态。
+    <br />
+    说明：当前为大模型细化模式。默认读取源项目数据库配置（<code>GAME_SPEC_LLM_CONFIG_SOURCE=source-db</code>）。
+    <br />
+    若你只做本地离线验收，可切换 <code>GAME_SPEC_LLM_CONFIG_SOURCE=file</code> 并使用下方本地配置面板。
+  </p>
+
+  <section class="panel" style="margin-bottom: 16px;">
+    <h3>0) 模型配置（从源项目思路迁移：provider::modelId + 项目覆盖）</h3>
+    <p class="hint">
+      仅在 <code>GAME_SPEC_LLM_CONFIG_SOURCE=file</code> 模式下生效：
+      可在这里保存本地配置文件（runtime-model-config.json）。
+    </p>
+    <div class="grid">
+      <div>
+        <div class="row">
+          <label for="cfg-provider">provider</label>
+          <input id="cfg-provider" value="openai" />
+        </div>
+        <div class="row">
+          <label for="cfg-apiKey">apiKey（明文保存到本地配置文件，仅用于本地验收）</label>
+          <input id="cfg-apiKey" type="password" placeholder="sk-..." />
+        </div>
+        <div class="row">
+          <label for="cfg-baseUrl">baseUrl</label>
+          <input id="cfg-baseUrl" value="https://api.openai.com/v1" />
+        </div>
+      </div>
+      <div>
+        <div class="row">
+          <label for="cfg-defaultModel">defaults.analysisModel（provider::modelId）</label>
+          <input id="cfg-defaultModel" placeholder="openai::gpt-4.1-mini" />
+        </div>
+        <div class="row">
+          <label for="cfg-projectId">project override id</label>
+          <input id="cfg-projectId" value="p-web-001" />
+        </div>
+        <div class="row">
+          <label for="cfg-projectModel">projects[projectId].analysisModel（可选）</label>
+          <input id="cfg-projectModel" placeholder="openai::gpt-4.1-mini" />
+        </div>
+      </div>
+    </div>
+    <div class="grid">
+      <button id="cfg-load">加载当前配置（脱敏）</button>
+      <button id="cfg-save">保存配置</button>
+      <button id="cfg-precheck">按 projectId 预检查 LLM 配置</button>
+    </div>
+  </section>
+
+  <div class="grid">
+    <section class="panel">
+      <h3>1) idea -> GameSpec</h3>
+      <div class="row">
+        <label for="idea-userId">userId</label>
+        <input id="idea-userId" value="u-web-001" />
+      </div>
+      <div class="row">
+        <label for="idea-projectId">projectId</label>
+        <input id="idea-projectId" value="p-web-001" />
+      </div>
+      <div class="row">
+        <label for="idea-targetId">targetId</label>
+        <input id="idea-targetId" value="idea-demo-001" />
+      </div>
+      <div class="row">
+        <label for="idea-titleHint">titleHint（可选）</label>
+        <input id="idea-titleHint" value="Tower Mini Web" />
+      </div>
+      <div class="row">
+        <label for="idea-text">ideaText</label>
+        <textarea id="idea-text">做一个2D塔防微信小游戏，强调短局策略、波次防守和炮塔升级。</textarea>
+      </div>
+      <button id="idea-submit">提交 idea 任务</button>
+    </section>
+
+    <section class="panel">
+      <h3>2) screenshot -> GameSpec</h3>
+      <div class="row">
+        <label for="shot-userId">userId</label>
+        <input id="shot-userId" value="u-web-002" />
+      </div>
+      <div class="row">
+        <label for="shot-projectId">projectId</label>
+        <input id="shot-projectId" value="p-web-002" />
+      </div>
+      <div class="row">
+        <label for="shot-targetId">targetId</label>
+        <input id="shot-targetId" value="shot-demo-001" />
+      </div>
+      <div class="row">
+        <label for="shot-titleHint">titleHint（可选）</label>
+        <input id="shot-titleHint" value="Jump Shot Web" />
+      </div>
+      <div class="row">
+        <label for="shot-url">screenshotUrl</label>
+        <input id="shot-url" value="https://example.com/screenshot.png" />
+      </div>
+      <div class="row">
+        <label for="shot-summary">visionSummary（必填）</label>
+        <textarea id="shot-summary">画面是横版平台跳跃，角色需要躲避陷阱并收集金币。</textarea>
+      </div>
+      <button id="shot-submit">提交 screenshot 任务</button>
+    </section>
+  </div>
+
+  <section class="result">
+    <h3>3) 运行状态与结果</h3>
+    <p class="hint">
+      <span id="status-chip" class="status s-run">idle</span>
+      <span id="status-text">等待提交任务</span>
+    </p>
+    <pre id="output">{ "message": "等待操作..." }</pre>
+  </section>
+</div>
+
+<script>
+  /**
+   * 本页脚本说明（详细注释版）
+   * ==========================================================================
+   * 1. 点击提交后，调用 /api/game-design/spec-from-idea 或 /spec-from-screenshot
+   * 2. 拿到 runId 后轮询 /api/runs/:runId
+   * 3. run.status = completed/failed 时停止轮询并展示完整 JSON
+   */
+
+  const outputEl = document.getElementById('output');
+  const statusChipEl = document.getElementById('status-chip');
+  const statusTextEl = document.getElementById('status-text');
+
+  let activeTimer = null;
+
+  function setStatus(kind, text) {
+    statusChipEl.className = `status ${kind}`;
+    statusChipEl.textContent = kind.replace('s-', '');
+    statusTextEl.textContent = text;
+  }
+
+  function printJson(obj) {
+    outputEl.textContent = JSON.stringify(obj, null, 2);
+  }
+
+  async function postJson(url, payload) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const error = new Error(data?.error?.message || `${url} failed with ${res.status}`);
+      error.payload = data;
+      throw error;
+    }
+    return data;
+  }
+
+  async function getJson(url) {
+    const res = await fetch(url);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const error = new Error(data?.error?.message || `${url} failed with ${res.status}`);
+      error.payload = data;
+      throw error;
+    }
+    return data;
+  }
+
+  /**
+   * 诊断接口：在真正提交任务前，先校验 projectId 对应的 LLM 配置是否可解析。
+   * - source-db: 校验项目/用户偏好/provider/apiKey 解密
+   * - file: 校验 runtime-model-config.json 项目映射
+   * - env: 校验环境变量是否完整
+   */
+  async function precheckLlmConfig(projectId) {
+    const text = (projectId || '').trim();
+    if (!text) throw new Error('projectId 不能为空，无法执行 LLM 配置预检查');
+    return await postJson('/api/llm-config/precheck', { projectId: text });
+  }
+
+  /**
+   * 配置读取：获取脱敏配置并回填页面。
+   */
+  async function loadModelConfigToForm() {
+    const data = await getJson('/api/model-config');
+    const cfg = data.config || {};
+    const providers = cfg.providers || {};
+    const providerKeys = Object.keys(providers);
+    const providerKey = providerKeys[0] || 'openai';
+    const provider = providers[providerKey] || {};
+
+    document.getElementById('cfg-provider').value = providerKey;
+    document.getElementById('cfg-baseUrl').value = provider.baseUrl || 'https://api.openai.com/v1';
+    document.getElementById('cfg-defaultModel').value = (cfg.defaults && cfg.defaults.analysisModel) || '';
+    // 注意：apiKey 是脱敏返回，不回填密码框，避免误保存星号值。
+    document.getElementById('cfg-apiKey').value = '';
+  }
+
+  /**
+   * 配置保存：生成最小 runtime-model-config.json 结构并提交。
+   */
+  async function saveModelConfigFromForm() {
+    const provider = document.getElementById('cfg-provider').value.trim();
+    const apiKey = document.getElementById('cfg-apiKey').value.trim();
+    const baseUrl = document.getElementById('cfg-baseUrl').value.trim();
+    const defaultModel = document.getElementById('cfg-defaultModel').value.trim();
+    const projectId = document.getElementById('cfg-projectId').value.trim();
+    const projectModel = document.getElementById('cfg-projectModel').value.trim();
+
+    if (!provider) throw new Error('provider 不能为空');
+    if (!apiKey) throw new Error('apiKey 不能为空（保存配置时必须明文提交）');
+    if (!defaultModel) throw new Error('defaults.analysisModel 不能为空');
+
+    const payload = {
+      version: 1,
+      defaults: {
+        analysisModel: defaultModel,
+      },
+      providers: {
+        [provider]: {
+          provider,
+          apiKey,
+          baseUrl: baseUrl || null,
+          enabled: true,
+        },
+      },
+      projects: projectId && projectModel
+        ? {
+            [projectId]: {
+              analysisModel: projectModel,
+            },
+          }
+        : {},
+      updatedAt: new Date().toISOString(),
+    };
+
+    const data = await fetch('/api/model-config', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).then(async (res) => {
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body?.error?.message || `save config failed: ${res.status}`);
+      }
+      return body;
+    });
+
+    setStatus('s-ok', 'model config saved');
+    printJson(data);
+  }
+
+  /**
+   * 轮询 run 直到结束：
+   * - completed: 绿色
+   * - failed: 红色
+   * - running/queued: 黄色
+   */
+  function startRunPolling(runId) {
+    if (activeTimer) {
+      clearInterval(activeTimer);
+      activeTimer = null;
+    }
+
+    let afterSeq = 0;
+
+    const pollOnce = async () => {
+      try {
+        const data = await getJson(`/api/runs/${encodeURIComponent(runId)}?afterSeq=${afterSeq}&limit=200`);
+        const run = data.run || {};
+        const events = Array.isArray(data.events) ? data.events : [];
+
+        if (events.length > 0) {
+          const maxSeq = Math.max(...events.map((evt) => Number(evt.seq) || 0));
+          afterSeq = Math.max(afterSeq, maxSeq);
+        }
+
+        if (run.status === 'completed') {
+          setStatus('s-ok', `run completed: ${runId}`);
+          printJson(data);
+          clearInterval(activeTimer);
+          activeTimer = null;
+          return;
+        }
+        if (run.status === 'failed') {
+          setStatus('s-bad', `run failed: ${runId}`);
+          printJson(data);
+          clearInterval(activeTimer);
+          activeTimer = null;
+          return;
+        }
+
+        setStatus('s-run', `run ${run.status || 'unknown'}: ${runId}`);
+        printJson(data);
+      } catch (error) {
+        setStatus('s-bad', `poll error: ${error.message}`);
+        printJson({ error: error.message });
+        clearInterval(activeTimer);
+        activeTimer = null;
+      }
+    };
+
+    pollOnce().catch(() => {});
+    activeTimer = setInterval(() => {
+      pollOnce().catch(() => {});
+    }, 800);
+  }
+
+  document.getElementById('idea-submit').addEventListener('click', async () => {
+    try {
+      setStatus('s-run', 'submitting idea task...');
+      const payload = {
+        userId: document.getElementById('idea-userId').value,
+        projectId: document.getElementById('idea-projectId').value,
+        targetId: document.getElementById('idea-targetId').value,
+        titleHint: document.getElementById('idea-titleHint').value,
+        ideaText: document.getElementById('idea-text').value,
+      };
+      const precheck = await precheckLlmConfig(payload.projectId);
+      setStatus('s-run', `llm precheck ok (${precheck.mode})，提交 idea 任务...`);
+      const res = await postJson('/api/game-design/spec-from-idea', payload);
+      printJson(res);
+      setStatus('s-run', `idea task submitted: ${res.taskId}`);
+      if (res.runId) {
+        startRunPolling(res.runId);
+      }
+    } catch (error) {
+      setStatus('s-bad', `idea submit failed: ${error.message}`);
+      printJson({ error: error.message, details: error?.payload?.error?.details || null });
+    }
+  });
+
+  document.getElementById('shot-submit').addEventListener('click', async () => {
+    try {
+      setStatus('s-run', 'submitting screenshot task...');
+      const payload = {
+        userId: document.getElementById('shot-userId').value,
+        projectId: document.getElementById('shot-projectId').value,
+        targetId: document.getElementById('shot-targetId').value,
+        titleHint: document.getElementById('shot-titleHint').value,
+        screenshotUrl: document.getElementById('shot-url').value,
+        visionSummary: document.getElementById('shot-summary').value,
+      };
+      const precheck = await precheckLlmConfig(payload.projectId);
+      setStatus('s-run', `llm precheck ok (${precheck.mode})，提交 screenshot 任务...`);
+      const res = await postJson('/api/game-design/spec-from-screenshot', payload);
+      printJson(res);
+      setStatus('s-run', `screenshot task submitted: ${res.taskId}`);
+      if (res.runId) {
+        startRunPolling(res.runId);
+      }
+    } catch (error) {
+      setStatus('s-bad', `screenshot submit failed: ${error.message}`);
+      printJson({ error: error.message, details: error?.payload?.error?.details || null });
+    }
+  });
+
+  document.getElementById('cfg-load').addEventListener('click', async () => {
+    try {
+      setStatus('s-run', 'loading model config...');
+      await loadModelConfigToForm();
+      setStatus('s-ok', 'model config loaded');
+      printJson({ success: true, message: 'config loaded (apiKey masked)' });
+    } catch (error) {
+      setStatus('s-bad', `load config failed: ${error.message}`);
+      printJson({ error: error.message });
+    }
+  });
+
+  document.getElementById('cfg-save').addEventListener('click', async () => {
+    try {
+      setStatus('s-run', 'saving model config...');
+      await saveModelConfigFromForm();
+    } catch (error) {
+      setStatus('s-bad', `save config failed: ${error.message}`);
+      printJson({ error: error.message });
+    }
+  });
+
+  document.getElementById('cfg-precheck').addEventListener('click', async () => {
+    try {
+      const projectId = document.getElementById('cfg-projectId').value
+        || document.getElementById('idea-projectId').value;
+      setStatus('s-run', `prechecking llm config for projectId=${projectId} ...`);
+      const data = await precheckLlmConfig(projectId);
+      setStatus('s-ok', `llm config ready (${data.mode})`);
+      printJson(data);
+    } catch (error) {
+      setStatus('s-bad', `precheck failed: ${error.message}`);
+      printJson({ error: error.message, details: error?.payload?.error?.details || null });
+    }
+  });
+</script>
+</body>
+</html>

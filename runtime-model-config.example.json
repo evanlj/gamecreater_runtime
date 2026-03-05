@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "defaults": {
+    "analysisModel": "openai::gpt-4.1-mini"
+  },
+  "projects": {
+    "p-web-001": {
+      "analysisModel": "openai::gpt-4.1-mini"
+    }
+  },
+  "providers": {
+    "openai": {
+      "provider": "openai",
+      "baseUrl": "https://api.openai.com/v1",
+      "apiKey": "REPLACE_WITH_REAL_KEY",
+      "enabled": true
+    }
+  },
+  "updatedAt": "2026-03-04T00:00:00.000Z"
+}
+
